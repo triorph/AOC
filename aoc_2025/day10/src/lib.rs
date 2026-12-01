@@ -33,7 +33,7 @@ impl Day10 {
     fn calculate_day_b(&self) -> usize {
         self.machines
             .iter()
-            .map(|machine| self.per_machine_solve_part_b_z3(machine))
+            .map(|machine| self.per_machine_solve_part_b(machine))
             .sum()
     }
 
@@ -124,8 +124,39 @@ impl Day10 {
     ///  gives us values: [3.286, 3.790, 1.860, 2.27]
     ///
     #[allow(dead_code)]
-    fn per_machine_solve_part_b(&self, _machine: &Machine) -> usize {
+    fn per_machine_solve_part_b(&self, machine: &Machine) -> usize {
+        let (_, buttons, targets) = machine;
+        let matrix = targets
+            .iter()
+            .enumerate()
+            .map(|(i, _)| {
+                buttons
+                    .iter()
+                    .map(|button| if button.contains(&i) { 1 } else { 0 })
+                    .collect::<Vec<isize>>()
+            })
+            .collect::<Vec<Vec<isize>>>();
+        println!("Original matrix is {:?}", matrix);
+        let solved = self.gaussian_solve(&matrix);
+        println!("Solved matrix is {:?}", solved);
         0
+    }
+
+    fn gaussian_solve(&self, matrix: &[Vec<isize>]) -> Vec<Vec<isize>> {
+        let mut matrix = matrix.to_owned();
+        for root in 0..matrix.len() {
+            let root_row_index = matrix.iter().position(|row| row[root] > 0).unwrap();
+            for other_index in
+                (0..matrix.len()).filter(|other_index| *other_index != root_row_index)
+            {
+                matrix[other_index] = matrix[other_index]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, val)| val - matrix[root_row_index][i] * matrix[other_index][root])
+                    .collect()
+            }
+        }
+        matrix
     }
 
     fn per_machine_solve_part_b_z3(&self, machine: &Machine) -> usize {
