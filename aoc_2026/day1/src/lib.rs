@@ -24,13 +24,13 @@ impl AOCCalculator for Day1 {
 
 impl Day1 {
     fn get_sorted_buckets(&self) -> Vec<(usize, usize)> {
-        let mut histogram: HashMap<usize, usize> = HashMap::new();
-        self.data.iter().for_each(|i| {
-            *(histogram.entry(*i).or_insert(0)) += 1;
+        let histogram = self.data.iter().fold(HashMap::new(), |mut acc, x| {
+            *acc.entry(*x).or_default() += 1;
+            acc
         });
-        let mut data: Vec<(usize, usize)> = histogram.into_iter().collect();
-        data.sort_by_key(|x| x.1);
-        data
+        let mut buckets_to_sort: Vec<(usize, usize)> = histogram.into_iter().collect();
+        buckets_to_sort.sort_by_key(|x| x.1);
+        buckets_to_sort
     }
 
     fn calculate_day_a(&self) -> usize {
