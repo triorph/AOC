@@ -21,20 +21,39 @@ impl AOCCalculator for Day3 {
     }
 }
 
+#[derive(Debug)]
 struct BoxCoordinates {
     size: usize,
+    skew: isize,
     x: usize,
     y: usize,
 }
 
 impl Day3 {
+    fn get_at_coord(&self, x: isize, y: isize) -> Tile {
+        if (0..self.data.len() as isize).contains(&y)
+            && (0..self.data[y as usize].len() as isize).contains(&x)
+        {
+            self.data[y as usize][x as usize]
+        } else {
+            Tile::Ground
+        }
+    }
     fn is_square_at_box_coordinates(&self, box_coordinates: &BoxCoordinates) -> bool {
-        self.data[box_coordinates.y][box_coordinates.x] == Tile::Tree
-            && self.data[box_coordinates.y + box_coordinates.size][box_coordinates.x] == Tile::Tree
-            && self.data[box_coordinates.y][box_coordinates.x + box_coordinates.size] == Tile::Tree
-            && self.data[box_coordinates.y + box_coordinates.size]
-                [box_coordinates.x + box_coordinates.size]
-                == Tile::Tree
+        let x = box_coordinates.x as isize;
+        let y = box_coordinates.y as isize;
+        let size = box_coordinates.size as isize;
+        let skew = box_coordinates.skew;
+        let squares = [
+            (x, y),
+            (x - skew, y + size),
+            (x + size, y + skew),
+            (x + size - skew, y + size + skew),
+        ];
+        let ret = squares
+            .iter()
+            .all(|(x, y)| self.get_at_coord(*x, *y) == Tile::Tree);
+        ret
     }
 
     fn calculate_day_a(&self) -> usize {
@@ -47,6 +66,7 @@ impl Day3 {
                     .cartesian_product(0..(self.data[0].len() - square_size))
                     .map(|(x, y)| BoxCoordinates {
                         size: square_size,
+                        skew: 0,
                         x,
                         y,
                     })
@@ -57,7 +77,29 @@ impl Day3 {
     }
 
     fn calculate_day_b(&self) -> usize {
-        0
+        (1..([self.data.len(), self.data[0].len()]
+            .into_iter()
+            .min()
+            .unwrap()))
+            .map(|square_size| {
+                (-(square_size as isize)..square_size as isize)
+                    .map(|skew| {
+                        (0..(self.data[0].len() - square_size))
+                            .cartesian_product(0..(self.data[0].len() - square_size))
+                            .map(|(x, y)| BoxCoordinates {
+                                size: square_size,
+                                skew,
+                                x,
+                                y,
+                            })
+                            .filter(|box_coordinates| {
+                                self.is_square_at_box_coordinates(box_coordinates)
+                            })
+                            .count()
+                    })
+                    .sum::<usize>()
+            })
+            .sum()
     }
 }
 
@@ -90,10 +132,17 @@ mod tests {
         assert_eq!(expected, actual);
     }
 
-    #[test]
-    fn test_calculate_day_b() {
-        let day3 = Day3::new("data/test_data.txt").unwrap();
-        let expected = 0;
+    #[rstest]
+    #[case("#...#\n.....\n.....\n.....\n#...#", 1)]
+    #[case(".#...\n....#\n.....\n#....\n...#.", 1)]
+    #[case("..#..\n.....\n#...#\n.....\n..#..", 1)]
+    #[case("....#..\n.......\n#......\n.......\n......#\n.......\n..#....", 1)]
+    #[case("#..#..#\n.......\n.......\n#..#..#\n.......\n.......\n#..#..#", 6)]
+    #[case("..#....\n....#..\n.#....#\n...#...\n#....#.\n..#....\n....#..", 6)]
+    #[case("#.###\n.##.#\n##.##\n.#.#.\n.##.#", 5)]
+    #[case("#######\n#######\n#######\n#######\n#######\n#######\n#######", 196)]
+    fn test_calculate_day_b(#[case] input: &str, #[case] expected: usize) {
+        let day3 = day3_from_input(input);
         let actual = day3.calculate_day_b();
         assert_eq!(expected, actual);
     }
@@ -101,7 +150,7 @@ mod tests {
     #[test]
     fn test_real_input_calculate_day_a() {
         let day3 = Day3::new("data/input_data.txt").unwrap();
-        let expected = 0;
+        let expected = 309;
         let actual = day3.calculate_day_a();
         assert_eq!(expected, actual);
     }
@@ -109,7 +158,7 @@ mod tests {
     #[test]
     fn test_real_input_calculate_day_b() {
         let day3 = Day3::new("data/input_data.txt").unwrap();
-        let expected = 0;
+        let expected = 1321;
         let actual = day3.calculate_day_b();
         assert_eq!(expected, actual);
     }
