@@ -60,6 +60,87 @@ impl Skeleton {
         shortest
     }
 
+    fn get_possible_locations_with_count(
+        &self,
+        current_locations: &HashSet<&Point2D>,
+        count: usize,
+    ) -> Vec<Point2D> {
+        current_locations
+            .iter()
+            .flat_map(|location| {
+                location
+                    .get_neighbours()
+                    .iter()
+                    .filter(|neighbour| {
+                        !current_locations.contains(neighbour)
+                            && neighbour
+                                .get_neighbours()
+                                .iter()
+                                .filter(|neighbours_neighbour| {
+                                    current_locations.contains(neighbours_neighbour)
+                                })
+                                .count()
+                                >= count
+                    })
+                    .cloned()
+                    .collect::<Vec<Point2D>>()
+            })
+            .collect()
+    }
+
+    fn get_possible_inner_locations(&self, current_locations: &HashSet<&Point2D>) -> Vec<Point2D> {
+        self.get_possible_locations_with_count(current_locations, 2)
+    }
+
+    fn get_possible_edge_locations(&self, current_locations: &HashSet<&Point2D>) -> Vec<Point2D> {
+        self.get_possible_locations_with_count(current_locations, 1)
+    }
+
+    fn find_next_node(
+        &self,
+        connections: &HashVec<usize, usize>,
+        built_grid: &HashMap<Point2D, usize>,
+        next_point: &Point2D,
+        max_connections: usize,
+    ) -> Option<usize> {
+        let grid_values = built_grid.values().collect::<HashSet<&usize>>();
+        let possible_new_connections = next_point
+            .get_neighbours()
+            .iter()
+            .map(|neighbour| built_grid.get(neighbour).cloned())
+            .filter(|x| x.is_some())
+            .map(|node| connections.get(&node.unwrap()))
+            .filter(|candidates| candidates.len() <= max_connections)
+            .map(|candidates| {
+                candidates
+                    .into_iter()
+                    .filter(|value| !grid_values.contains(&value))
+                    .collect()
+            })
+            .collect::<Vec<Vec<usize>>>();
+        if possible_new_connections.is_empty() {
+            return None;
+        }
+        let mut candidates = possible_new_connections[0]
+            .iter()
+            .collect::<HashSet<&usize>>();
+        for new_connections in possible_new_connections.iter().skip(1) {
+            candidates = candidates
+                .intersection(&new_connections.iter().collect::<HashSet<&usize>>())
+                .cloned()
+                .collect::<HashSet<&usize>>();
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        assert_eq!(
+            candidates.len(),
+            1,
+            "Reduced down to 1 {candidates:?}, {possible_new_connections:?}, {built_grid:?}"
+        );
+        Some(*candidates.into_iter().next().unwrap())
+    }
+
     fn fill_to_arbitrary_grid(
         &self,
         connections: &HashVec<usize, usize>,
@@ -76,41 +157,23 @@ impl Skeleton {
         .count()
             > 0
         {
-            let keys = ret.keys().cloned().collect::<HashSet<Point2D>>();
-            for next_point in keys.iter().flat_map(|location| {
-                location
-                    .get_neighbours()
-                    .iter()
-                    .filter(|neighbour| {
-                        !keys.contains(neighbour)
-                            && neighbour
-                                .get_neighbours()
-                                .iter()
-                                .filter(|neighbours_neighbour| keys.contains(neighbours_neighbour))
-                                .count()
-                                >= 2
-                    })
-                    .cloned()
-                    .collect::<Vec<Point2D>>()
-            }) {
-                let possible_new_connections = next_point
-                    .get_neighbours()
-                    .iter()
-                    .map(|neighbour| ret.get(neighbour).cloned())
-                    .filter(|x| x.is_some())
-                    .map(|node| connections.get(&node.unwrap()))
-                    .collect::<Vec<Vec<usize>>>();
-                let mut candidates = possible_new_connections[0]
-                    .iter()
-                    .collect::<HashSet<&usize>>();
-                for new_connections in possible_new_connections.iter().skip(1) {
-                    candidates = candidates
-                        .difference(&new_connections.iter().collect::<HashSet<&usize>>())
-                        .cloned()
-                        .collect::<HashSet<&usize>>();
+            let current_locations = ret.keys().collect::<HashSet<&Point2D>>();
+            for next_point in self
+                .get_possible_inner_locations(&current_locations)
+                .into_iter()
+            {
+                if let Some(next_node) = self.find_next_node(connections, &ret, &next_point, 4) {
+                    ret.insert(next_point, next_node);
                 }
-                assert_eq!(candidates.len(), 1, "Reduced down to 1");
-                ret.insert(next_point, *candidates.into_iter().next().unwrap());
+            }
+            let current_locations = ret.keys().collect::<HashSet<&Point2D>>();
+            for next_point in self
+                .get_possible_edge_locations(&current_locations)
+                .into_iter()
+            {
+                if let Some(next_node) = self.find_next_node(connections, &ret, &next_point, 3) {
+                    ret.insert(next_point, next_node);
+                }
             }
         }
 
@@ -148,6 +211,8 @@ impl Skeleton {
     }
 
     fn calculate_day_b(&self) -> usize {
+        let grid = self.fill_to_arbitrary_grid(&self.build_connections());
+        println!("Grid is {grid:?}");
         0
     }
 }
