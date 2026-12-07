@@ -1,3 +1,4 @@
+use core::cmp::PartialEq;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
@@ -29,7 +30,7 @@ where
 impl<K, V> Default for HashVec<K, V>
 where
     K: Eq + Hash + Copy,
-    V: Clone,
+    V: Clone + PartialEq + Eq,
 {
     fn default() -> Self {
         HashVec::new()
@@ -39,7 +40,7 @@ where
 impl<K, V> HashVec<K, V>
 where
     K: Eq + Hash + Clone,
-    V: Clone,
+    V: Clone + PartialEq + Eq,
 {
     pub fn new() -> HashVec<K, V> {
         HashVec {
@@ -50,6 +51,15 @@ where
     pub fn push(&mut self, key: K, val: V) {
         self.place_empty(key.clone());
         self.inner.entry(key).and_modify(|v| v.push(val.clone()));
+    }
+
+    pub fn push_if_not_contains(&mut self, key: K, val: V) {
+        self.place_empty(key.clone());
+        self.inner.entry(key).and_modify(|v| {
+            if !v.contains(&val) {
+                v.push(val.clone());
+            }
+        });
     }
 
     pub fn get(&self, key: &K) -> Vec<V> {
