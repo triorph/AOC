@@ -9,27 +9,37 @@ use aoc_helpers::point2d::{Neighbours, Point2D};
 use aoc_helpers::{read_input_file, AOCCalculator, AOCFileOrParseError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Skeleton {
-    data: Vec<SourceDest>,
+pub struct Day6 {
+    connections: HashVec<usize, usize>,
 }
 
-impl AOCCalculator for Skeleton {
-    fn new(filename: &str) -> Result<Skeleton, AOCFileOrParseError> {
-        Ok(Skeleton {
-            data: parse_data(&read_input_file(filename)?)?,
+impl AOCCalculator for Day6 {
+    fn new(filename: &str) -> Result<Day6, AOCFileOrParseError> {
+        let data = parse_data(&read_input_file(filename)?)?;
+        Ok(Day6 {
+            connections: Day6::build_connections(&data),
         })
     }
 
     fn print_results(&self, name: &str) {
         println!("{}a answer is {:?}", name, self.calculate_day_a());
-        println!("{}b answer is {:?}", name, self.calculate_day_b());
+        let input_hashmap = HashMap::from([
+            (1, Point2D::from_usize(47, 30)),
+            (2, Point2D::from_usize(29, 59)),
+            (3, Point2D::from_usize(56, 35)),
+        ]);
+        println!(
+            "{}b answer is {:?}",
+            name,
+            self.calculate_day_b(&input_hashmap, 2026)
+        );
     }
 }
 
-impl Skeleton {
-    fn build_connections(&self) -> HashVec<usize, usize> {
+impl Day6 {
+    pub fn build_connections(data: &[SourceDest]) -> HashVec<usize, usize> {
         let mut ret = HashVec::new();
-        for (source, destinations) in self.data.iter() {
+        for (source, destinations) in data.iter() {
             for destination in destinations.iter() {
                 ret.push_if_not_contains(*source, *destination);
                 ret.push_if_not_contains(*destination, *source);
@@ -92,13 +102,20 @@ impl Skeleton {
         self.get_possible_locations_with_count(current_locations, 2)
     }
 
-    fn get_possible_edge_locations(&self, current_locations: &HashSet<&Point2D>) -> Vec<Point2D> {
-        self.get_possible_locations_with_count(current_locations, 1)
+    fn is_node_edge(&self, node: usize) -> bool {
+        self.connections.get(&node).len() == 3
+    }
+
+    fn is_node_corner(&self, node: usize) -> bool {
+        self.connections.get(&node).len() == 2
+    }
+
+    fn is_node_inner(&self, node: usize) -> bool {
+        self.connections.get(&node).len() == 4
     }
 
     fn find_next_node(
         &self,
-        connections: &HashVec<usize, usize>,
         built_grid: &HashMap<Point2D, usize>,
         next_point: &Point2D,
         max_connections: usize,
@@ -109,7 +126,7 @@ impl Skeleton {
             .iter()
             .map(|neighbour| built_grid.get(neighbour).cloned())
             .filter(|x| x.is_some())
-            .map(|node| connections.get(&node.unwrap()))
+            .map(|node| self.connections.get(&node.unwrap()))
             .filter(|candidates| candidates.len() <= max_connections)
             .map(|candidates| {
                 candidates
@@ -141,52 +158,81 @@ impl Skeleton {
         Some(*candidates.into_iter().next().unwrap())
     }
 
-    fn fill_to_arbitrary_grid(
-        &self,
-        connections: &HashVec<usize, usize>,
-    ) -> HashMap<Point2D, usize> {
-        let (corner, next_nodes) = connections.iter().find(|(_, v)| v.len() == 2).unwrap();
-        let mut ret = HashMap::new();
-        ret.insert(Point2D { x: 0, y: 0 }, *corner);
-        ret.insert(Point2D { x: 1, y: 0 }, next_nodes[0]);
-        ret.insert(Point2D { x: 0, y: 1 }, next_nodes[1]);
-        while (connections
-            .keys()
-            .collect::<HashSet<&usize>>()
-            .difference(&ret.values().collect::<HashSet<&usize>>()))
-        .count()
-            > 0
-        {
-            let current_locations = ret.keys().collect::<HashSet<&Point2D>>();
-            for next_point in self
-                .get_possible_inner_locations(&current_locations)
-                .into_iter()
+    fn fill_edges(&self) -> (HashMap<Point2D, usize>, HashMap<usize, Point2D>) {
+        let corners = self.get_corners();
+        let mut grid = HashMap::new();
+        let mut back_grid = HashMap::new();
+        let mut last_visited_node = self.connections.get(&corners[0])[0];
+        grid.insert(Point2D { x: 0, y: 0 }, corners[0]);
+        back_grid.insert(corners[0], Point2D { x: 0, y: 0 });
+        grid.insert(Point2D { x: 1, y: 0 }, last_visited_node);
+        back_grid.insert(last_visited_node, Point2D { x: 1, y: 0 });
+        let mut visited = HashSet::new();
+        visited.insert(corners[0]);
+        visited.insert(last_visited_node);
+        let mut last_visited_node_location = Point2D { x: 1, y: 0 };
+        let directions = [
+            Point2D { x: 1, y: 0 },
+            Point2D { x: 0, y: 1 },
+            Point2D { x: -1, y: 0 },
+            Point2D { x: 0, y: -1 },
+        ];
+        let mut direction_index = 0;
+        while direction_index < 4 {
+            let next_node_location = last_visited_node_location + directions[direction_index];
+            if let Some(&next_node) =
+                self.connections
+                    .get(&last_visited_node)
+                    .iter()
+                    .find(|next_node_candidate| {
+                        !visited.contains(next_node_candidate)
+                            && !self.is_node_inner(**next_node_candidate)
+                    })
             {
-                if let Some(next_node) = self.find_next_node(connections, &ret, &next_point, 4) {
-                    ret.insert(next_point, next_node);
+                if self.is_node_corner(next_node) {
+                    direction_index += 1;
                 }
+                grid.insert(next_node_location, next_node);
+                back_grid.insert(next_node, next_node_location);
+                visited.insert(next_node);
+                last_visited_node = next_node;
+                last_visited_node_location = next_node_location;
+            } else {
+                break;
             }
-            let current_locations = ret.keys().collect::<HashSet<&Point2D>>();
-            for next_point in self
-                .get_possible_edge_locations(&current_locations)
-                .into_iter()
-            {
-                if let Some(next_node) = self.find_next_node(connections, &ret, &next_point, 3) {
-                    ret.insert(next_point, next_node);
+        }
+
+        (grid, back_grid)
+    }
+
+    fn fill_to_arbitrary_grid(&self) -> (HashMap<Point2D, usize>, HashMap<usize, Point2D>) {
+        let (mut grid, mut back_grid) = self.fill_edges();
+        let mut visited = back_grid.keys().cloned().collect::<HashSet<usize>>();
+        while visited.len() < self.connections.len() {
+            let to_visit =
+                self.get_possible_inner_locations(&grid.keys().collect::<HashSet<&Point2D>>());
+            for location in to_visit.iter() {
+                if let Some(next_node) = self.find_next_node(&grid, location, 4) {
+                    grid.insert(*location, next_node);
+                    back_grid.insert(next_node, *location);
+                    visited.insert(next_node);
                 }
             }
         }
 
-        ret
+        (grid, back_grid)
     }
 
-    fn calculate_day_a(&self) -> usize {
-        let connections = self.build_connections();
-        let corners = connections
+    fn get_corners(&self) -> Vec<usize> {
+        self.connections
             .iter()
             .filter(|(_, v)| v.len() == 2)
             .map(|(k, _)| *k)
-            .collect::<Vec<usize>>();
+            .collect::<Vec<usize>>()
+    }
+
+    fn calculate_day_a(&self) -> usize {
+        let corners = self.get_corners();
         assert_eq!(
             corners.len(),
             4,
@@ -194,10 +240,10 @@ impl Skeleton {
         );
         let distances = corners
             .iter()
-            .map(|corner| self.shortest_distances(&connections, *corner))
+            .map(|corner| self.shortest_distances(&self.connections, *corner))
             .collect::<Vec<HashMap<usize, usize>>>();
 
-        for key in connections.keys() {
+        for key in self.connections.keys() {
             if distances
                 .iter()
                 .skip(1)
@@ -210,10 +256,110 @@ impl Skeleton {
         panic!("Didn't find an entry equidistant to all corners");
     }
 
-    fn calculate_day_b(&self) -> usize {
-        let grid = self.fill_to_arbitrary_grid(&self.build_connections());
-        println!("Grid is {grid:?}");
-        0
+    fn get_all_points_at_manhattan_distance(&self, manhattan_distance: usize) -> HashSet<Point2D> {
+        (0..=manhattan_distance)
+            .flat_map(|x| {
+                [
+                    Point2D {
+                        x: x as isize,
+                        y: manhattan_distance as isize - x as isize,
+                    },
+                    Point2D {
+                        x: x as isize,
+                        y: x as isize - manhattan_distance as isize,
+                    },
+                    Point2D {
+                        x: -(x as isize),
+                        y: manhattan_distance as isize - x as isize,
+                    },
+                    Point2D {
+                        x: -(x as isize),
+                        y: x as isize - manhattan_distance as isize,
+                    },
+                ]
+            })
+            .collect()
+    }
+
+    fn triangulate_new_position(
+        &self,
+        light_real_locations: &HashMap<usize, Point2D>,
+        distances: &HashMap<usize, usize>,
+    ) -> Point2D {
+        // essentially we have points A, B and C with distances d_a, d_b, and d_c
+        //
+        // The "circle" (diamond with manhattan distance) that describes where our new point can be
+        // is given by the formula:
+        // (x - A.x).abs() + (y - A.y).abs() == d_a
+        // (x - B.x).abs() + (y - B.y).abs() == d_b
+        // (x - B.x).abs() + (y - B.y).abs() == d_c
+        //
+        // It should be possible to solve these simulatneous equations (assuming that the locations
+        // are a real triangle, and not a line/dot) in order to find the values of X and Y, although
+        // the abs condition does make it a little trickier to solve
+        //
+        // tbh it wouldn't be that many points to just manually collate and work out.
+        println!("Our distances are {distances:?}");
+        let all_points = light_real_locations
+            .iter()
+            .map(|(node, location)| {
+                self.get_all_points_at_manhattan_distance(*distances.get(node).unwrap())
+                    .into_iter()
+                    .map(|manhattan_location| location + &manhattan_location)
+                    .collect::<HashSet<Point2D>>()
+            })
+            .collect::<Vec<HashSet<Point2D>>>();
+        println!("Prior to reducing we have the following points to check: {all_points:?}");
+        let mut unique = all_points[0].clone();
+        for next_set in all_points.iter().skip(1) {
+            unique = unique
+                .intersection(next_set)
+                .cloned()
+                .collect::<HashSet<Point2D>>();
+        }
+
+        unique = unique
+            .into_iter()
+            .filter(|candidate_point| {
+                light_real_locations.keys().all(|light_id| {
+                    candidate_point
+                        .get_manhattan_distance(light_real_locations.get(light_id).unwrap())
+                        == *distances.get(light_id).unwrap()
+                })
+            })
+            .collect::<HashSet<Point2D>>();
+
+        assert_eq!(unique.len(), 1, "expected only one entry in {unique:?}");
+
+        unique.into_iter().next().unwrap()
+    }
+
+    fn calculate_day_b(
+        &self,
+        light_real_locations: &HashMap<usize, Point2D>,
+        target: usize,
+    ) -> Point2D {
+        let (grid, back_grid) = self.fill_to_arbitrary_grid();
+        // println!("Grid is {grid:?}");
+        for light_id_to_check in light_real_locations.keys() {
+            println!(
+                "Light id {light_id_to_check} is at {:?} ({:?})",
+                back_grid.get(light_id_to_check).unwrap(),
+                light_real_locations.get(light_id_to_check).unwrap()
+            );
+        }
+        let our_target_location = back_grid.get(&target).unwrap();
+        println!("Light id {target} is at {:?}", our_target_location);
+        let distances = light_real_locations
+            .keys()
+            .map(|light_id| {
+                (
+                    *light_id,
+                    our_target_location.get_manhattan_distance(back_grid.get(light_id).unwrap()),
+                )
+            })
+            .collect::<HashMap<usize, usize>>();
+        self.triangulate_new_position(light_real_locations, &distances)
     }
 }
 
@@ -224,9 +370,9 @@ mod tests {
 
     #[test]
     fn test_calculate_day_a() {
-        let skeleton = Skeleton::new("data/test_data.txt").unwrap();
+        let day6 = Day6::new("data/test_data.txt").unwrap();
         let expected = 6;
-        let actual = skeleton.calculate_day_a();
+        let actual = day6.calculate_day_a();
         assert_eq!(expected, actual);
     }
 
@@ -238,17 +384,22 @@ mod tests {
         // light id 3 goes to 12,20
         //
         // result is, light ID 7 gives us coordinates 12,22
-        let skeleton = Skeleton::new("data/test_data.txt").unwrap();
-        let expected = 0;
-        let actual = skeleton.calculate_day_b();
+        let day6 = Day6::new("data/test_data.txt").unwrap();
+        let input_hashmap = HashMap::from([
+            (1, Point2D::from_usize(11, 20)),
+            (2, Point2D::from_usize(10, 22)),
+            (3, Point2D::from_usize(12, 20)),
+        ]);
+        let expected = Point2D { x: 12, y: 22 };
+        let actual = day6.calculate_day_b(&input_hashmap, 7);
         assert_eq!(expected, actual);
     }
 
     #[test]
     fn test_real_input_calculate_day_a() {
-        let skeleton = Skeleton::new("data/input_data.txt").unwrap();
+        let day6 = Day6::new("data/input_data.txt").unwrap();
         let expected = 1298;
-        let actual = skeleton.calculate_day_a();
+        let actual = day6.calculate_day_a();
         assert_eq!(expected, actual);
     }
 
@@ -260,9 +411,14 @@ mod tests {
         // light id 3 goes to 56,35
         //
         // Light ID 2026 gives us coordinates ??,??
-        let skeleton = Skeleton::new("data/input_data.txt").unwrap();
-        let expected = 0;
-        let actual = skeleton.calculate_day_b();
+        let day6 = Day6::new("data/input_data.txt").unwrap();
+        let expected = Point2D { x: 0, y: 0 };
+        let input_hashmap = HashMap::from([
+            (1, Point2D::from_usize(47, 30)),
+            (2, Point2D::from_usize(29, 59)),
+            (3, Point2D::from_usize(56, 35)),
+        ]);
+        let actual = day6.calculate_day_b(&input_hashmap, 2026);
         assert_eq!(expected, actual);
     }
 }

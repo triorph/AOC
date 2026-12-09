@@ -3,7 +3,7 @@ use aoc_helpers::AOCFileOrParseError;
 
 pub type SourceDest = (usize, Vec<usize>);
 
-peg::parser! { pub grammar skeleton_parser() for str {
+peg::parser! { pub grammar day6_parser() for str {
     rule number() -> usize
         = n:$(['0'..='9']+) { n.parse().expect(&format!("Was expecting a number string {}", n)[..])}
     rule destinations() -> Vec<usize>
@@ -15,7 +15,7 @@ peg::parser! { pub grammar skeleton_parser() for str {
 }}
 
 pub fn parse_data(input: &str) -> Result<Vec<SourceDest>, AOCFileOrParseError> {
-    if let Ok(ret) = skeleton_parser::parse(input) {
+    if let Ok(ret) = day6_parser::parse(input) {
         Ok(ret)
     } else {
         Err(AOCFileOrParseError)
@@ -31,7 +31,7 @@ mod test {
     #[test]
     fn test_parse() {
         let input_str = read_input_file("data/test_data.txt").unwrap();
-        let actual = skeleton_parser::parse(&input_str).expect("Should parse successfully");
+        let actual = day6_parser::parse(&input_str).expect("Should parse successfully");
         let expected: Vec<SourceDest> = vec![
             (7, vec![8]),
             (6, vec![9, 8]),
