@@ -23,15 +23,15 @@ impl AOCCalculator for Day6 {
 
     fn print_results(&self, name: &str) {
         println!("{}a answer is {:?}", name, self.calculate_day_a());
-        let input_hashmap = HashMap::from([
+        let input_lights = [
             (1, Point2D::from_usize(47, 30)),
             (2, Point2D::from_usize(29, 59)),
             (3, Point2D::from_usize(56, 35)),
-        ]);
+        ];
         println!(
             "{}b answer is {:?}",
             name,
-            self.calculate_day_b(&input_hashmap, 2026)
+            self.calculate_day_b(&input_lights, 2026)
         );
     }
 }
@@ -100,10 +100,6 @@ impl Day6 {
 
     fn get_possible_inner_locations(&self, current_locations: &HashSet<&Point2D>) -> Vec<Point2D> {
         self.get_possible_locations_with_count(current_locations, 2)
-    }
-
-    fn is_node_edge(&self, node: usize) -> bool {
-        self.connections.get(&node).len() == 3
     }
 
     fn is_node_corner(&self, node: usize) -> bool {
@@ -256,110 +252,103 @@ impl Day6 {
         panic!("Didn't find an entry equidistant to all corners");
     }
 
-    fn get_all_points_at_manhattan_distance(&self, manhattan_distance: usize) -> HashSet<Point2D> {
-        (0..=manhattan_distance)
-            .flat_map(|x| {
-                [
-                    Point2D {
-                        x: x as isize,
-                        y: manhattan_distance as isize - x as isize,
-                    },
-                    Point2D {
-                        x: x as isize,
-                        y: x as isize - manhattan_distance as isize,
-                    },
-                    Point2D {
-                        x: -(x as isize),
-                        y: manhattan_distance as isize - x as isize,
-                    },
-                    Point2D {
-                        x: -(x as isize),
-                        y: x as isize - manhattan_distance as isize,
-                    },
-                ]
-            })
+    fn rot_90(&self, p: &Point2D, min_x: isize, min_y: isize, max_y: isize) -> Point2D {
+        Point2D {
+            x: min_y + max_y - p.y,
+            y: min_x + p.x,
+        }
+    }
+
+    fn flip_horizontal(&self, p: &Point2D, min_x: isize, max_x: isize) -> Point2D {
+        Point2D {
+            x: min_x + max_x - p.x,
+            y: p.y,
+        }
+    }
+
+    fn rotate_all_points_90(
+        &self,
+        built_grid: &HashMap<usize, Point2D>,
+        min_x: isize,
+        min_y: isize,
+        max_y: isize,
+    ) -> HashMap<usize, Point2D> {
+        built_grid
+            .iter()
+            .map(|(&v, p)| (v, self.rot_90(p, min_x, min_y, max_y)))
             .collect()
     }
 
-    fn triangulate_new_position(
+    fn flip_all_points_horizontal(
         &self,
-        light_real_locations: &HashMap<usize, Point2D>,
-        distances: &HashMap<usize, usize>,
-    ) -> Point2D {
-        // essentially we have points A, B and C with distances d_a, d_b, and d_c
-        //
-        // The "circle" (diamond with manhattan distance) that describes where our new point can be
-        // is given by the formula:
-        // (x - A.x).abs() + (y - A.y).abs() == d_a
-        // (x - B.x).abs() + (y - B.y).abs() == d_b
-        // (x - B.x).abs() + (y - B.y).abs() == d_c
-        //
-        // It should be possible to solve these simulatneous equations (assuming that the locations
-        // are a real triangle, and not a line/dot) in order to find the values of X and Y, although
-        // the abs condition does make it a little trickier to solve
-        //
-        // tbh it wouldn't be that many points to just manually collate and work out.
-        println!("Our distances are {distances:?}");
-        let all_points = light_real_locations
+        built_grid: &HashMap<usize, Point2D>,
+        min_x: isize,
+        max_x: isize,
+    ) -> HashMap<usize, Point2D> {
+        built_grid
             .iter()
-            .map(|(node, location)| {
-                self.get_all_points_at_manhattan_distance(*distances.get(node).unwrap())
-                    .into_iter()
-                    .map(|manhattan_location| location + &manhattan_location)
-                    .collect::<HashSet<Point2D>>()
-            })
-            .collect::<Vec<HashSet<Point2D>>>();
-        println!("Prior to reducing we have the following points to check: {all_points:?}");
-        let mut unique = all_points[0].clone();
-        for next_set in all_points.iter().skip(1) {
-            unique = unique
-                .intersection(next_set)
-                .cloned()
-                .collect::<HashSet<Point2D>>();
-        }
-
-        unique = unique
-            .into_iter()
-            .filter(|candidate_point| {
-                light_real_locations.keys().all(|light_id| {
-                    candidate_point
-                        .get_manhattan_distance(light_real_locations.get(light_id).unwrap())
-                        == *distances.get(light_id).unwrap()
-                })
-            })
-            .collect::<HashSet<Point2D>>();
-
-        assert_eq!(unique.len(), 1, "expected only one entry in {unique:?}");
-
-        unique.into_iter().next().unwrap()
+            .map(|(&v, p)| (v, self.flip_horizontal(p, min_x, max_x)))
+            .collect()
     }
 
-    fn calculate_day_b(
+    fn translate_all_by(
         &self,
-        light_real_locations: &HashMap<usize, Point2D>,
-        target: usize,
-    ) -> Point2D {
-        let (grid, back_grid) = self.fill_to_arbitrary_grid();
-        // println!("Grid is {grid:?}");
-        for light_id_to_check in light_real_locations.keys() {
+        built_grid: &HashMap<usize, Point2D>,
+        offset: &Point2D,
+    ) -> HashMap<usize, Point2D> {
+        built_grid.iter().map(|(&v, p)| (v, p + offset)).collect()
+    }
+
+    fn create_all_8_versions_of_grid(
+        &self,
+        built_grid: &HashMap<usize, Point2D>,
+    ) -> Vec<HashMap<usize, Point2D>> {
+        let min_x = 0;
+        let min_y = 0;
+        let max_x = built_grid.values().map(|p| p.x).max().unwrap();
+        let max_y = built_grid.values().map(|p| p.y).max().unwrap();
+        let mut ret = vec![
+            built_grid.clone(),
+            self.flip_all_points_horizontal(built_grid, min_x, max_x),
+        ];
+        for _ in 0..3 {
+            ret.extend([
+                self.rotate_all_points_90(&ret[ret.len() - 2], min_x, min_y, max_y),
+                self.rotate_all_points_90(&ret[ret.len() - 1], min_x, min_y, max_y),
+            ]);
+        }
+        ret
+    }
+
+    fn calculate_day_b(&self, light_real_locations: &[(usize, Point2D)], target: usize) -> Point2D {
+        let (_, back_grid) = self.fill_to_arbitrary_grid();
+        for (light_id_to_check, light_location) in light_real_locations.iter() {
             println!(
                 "Light id {light_id_to_check} is at {:?} ({:?})",
                 back_grid.get(light_id_to_check).unwrap(),
-                light_real_locations.get(light_id_to_check).unwrap()
+                light_location,
             );
         }
-        let our_target_location = back_grid.get(&target).unwrap();
-        println!("Light id {target} is at {:?}", our_target_location);
-        let distances = light_real_locations
-            .keys()
-            .map(|light_id| {
-                (
-                    *light_id,
-                    our_target_location.get_manhattan_distance(back_grid.get(light_id).unwrap()),
+        let possible_grids = self.create_all_8_versions_of_grid(&back_grid);
+        let (first_light_id, first_light_location) = light_real_locations[0];
+        let translated_grids = possible_grids
+            .into_iter()
+            .map(|grid| {
+                self.translate_all_by(
+                    &grid,
+                    &(&first_light_location - grid.get(&first_light_id).unwrap()),
                 )
             })
-            .collect::<HashMap<usize, usize>>();
-        self.triangulate_new_position(light_real_locations, &distances)
+            .collect::<Vec<HashMap<usize, Point2D>>>();
+        let final_grid = translated_grids
+            .into_iter()
+            .find(|grid| {
+                light_real_locations
+                    .iter()
+                    .all(|(light_id, light_location)| grid.get(light_id).unwrap() == light_location)
+            })
+            .unwrap();
+        *final_grid.get(&target).unwrap()
     }
 }
 
@@ -385,13 +374,13 @@ mod tests {
         //
         // result is, light ID 7 gives us coordinates 12,22
         let day6 = Day6::new("data/test_data.txt").unwrap();
-        let input_hashmap = HashMap::from([
+        let input_lights = [
             (1, Point2D::from_usize(11, 20)),
             (2, Point2D::from_usize(10, 22)),
             (3, Point2D::from_usize(12, 20)),
-        ]);
+        ];
         let expected = Point2D { x: 12, y: 22 };
-        let actual = day6.calculate_day_b(&input_hashmap, 7);
+        let actual = day6.calculate_day_b(&input_lights, 7);
         assert_eq!(expected, actual);
     }
 
@@ -412,13 +401,13 @@ mod tests {
         //
         // Light ID 2026 gives us coordinates ??,??
         let day6 = Day6::new("data/input_data.txt").unwrap();
-        let expected = Point2D { x: 0, y: 0 };
-        let input_hashmap = HashMap::from([
+        let expected = Point2D { x: 44, y: 57 };
+        let input_lights = [
             (1, Point2D::from_usize(47, 30)),
             (2, Point2D::from_usize(29, 59)),
             (3, Point2D::from_usize(56, 35)),
-        ]);
-        let actual = day6.calculate_day_b(&input_hashmap, 2026);
+        ];
+        let actual = day6.calculate_day_b(&input_lights, 2026);
         assert_eq!(expected, actual);
     }
 }
